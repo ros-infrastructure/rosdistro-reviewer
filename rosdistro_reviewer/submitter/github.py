@@ -1,7 +1,6 @@
 # Copyright 2024 Open Source Robotics Foundation, Inc.
 # Licensed under the Apache License, Version 2.0
 
-import json
 import logging
 import os
 from typing import Any
@@ -133,19 +132,7 @@ class GitHubSubmitter(ReviewSubmitterExtensionPoint):
         recommendation = review.recommendation
 
         if latest_review is None:
-            author_association = None
-            event_path = os.environ.get('GITHUB_EVENT_PATH')
-            if event_path and os.path.exists(event_path):
-                try:
-                    with open(event_path, 'r', encoding='utf-8') as f:
-                        event_data = json.load(f)
-                except (json.JSONDecodeError, OSError) as e:
-                    colcon_logger.warning(
-                        'Failed to read author_association from '
-                        f'GITHUB_EVENT_PATH: {e}')
-                else:
-                    pull_request = event_data.get('pull_request') or {}
-                    author_association = pull_request.get('author_association')
+            author_association = pr.raw_data.get('author_association')
 
             if author_association not in (
                 'MEMBER', 'OWNER', 'COLLABORATOR', 'CONTRIBUTOR',

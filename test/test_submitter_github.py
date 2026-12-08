@@ -2,11 +2,8 @@
 # Licensed under the Apache License, Version 2.0
 
 import json
-import os
-from pathlib import Path
 from typing import Iterable
 from unittest.mock import Mock
-from unittest.mock import patch
 
 import pytest
 import responses
@@ -53,6 +50,7 @@ def mock_responses() -> Iterable[responses.RequestsMock]:
             json={
                 'number': 95,
                 'url': f'{BASE_PAYLOAD_URL}/pulls/95',
+                'author_association': 'FIRST_TIME_CONTRIBUTOR',
             },
             status=200)
 
@@ -78,21 +76,6 @@ def mock_responses() -> Iterable[responses.RequestsMock]:
             status=200)
 
         yield mocked_requests
-
-
-@pytest.fixture
-def github_event_path(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterable[Path]:
-    tmp_path = tmp_path_factory.mktemp('event')
-    event_file = tmp_path / 'event.json'
-    event_file.write_text(json.dumps({
-        'pull_request': {
-            'author_association': 'FIRST_TIME_CONTRIBUTOR'
-        }
-    }))
-    with patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event_file)}):
-        yield event_file
 
 
 @pytest.fixture(params=[MOCK_SHA, None])
@@ -138,7 +121,6 @@ def test_submit_invalid_pr(populated_review: Review) -> None:
 
 
 def test_submit(
-    github_event_path: Path,
     mock_responses: responses.RequestsMock,
     populated_review: Review,
 ) -> None:
@@ -160,15 +142,18 @@ def test_submit(
 
 
 def test_submit_collaborator(
-    github_event_path: Path,
     mock_responses: responses.RequestsMock,
     populated_review: Review,
 ) -> None:
-    github_event_path.write_text(json.dumps({
-        'pull_request': {
-            'author_association': 'COLLABORATOR'
-        }
-    }))
+    mock_responses.replace(
+        responses.GET,
+        f'{BASE_URL}/pulls/95',
+        json={
+            'number': 95,
+            'url': f'{BASE_PAYLOAD_URL}/pulls/95',
+            'author_association': 'COLLABORATOR',
+        },
+        status=200)
 
     submitter = GitHubSubmitter()
     args = Mock()
@@ -188,7 +173,6 @@ def test_submit_collaborator(
 
 
 def test_submit_followup(
-    github_event_path: Path,
     mock_responses: responses.RequestsMock,
     populated_review: Review,
 ) -> None:
