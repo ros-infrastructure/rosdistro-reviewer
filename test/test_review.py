@@ -134,46 +134,70 @@ def test_json_round_trip() -> None:
     assert restored.recommendation == Recommendation.CRITICAL
 
 
-@pytest.mark.parametrize('payload', [
-    'not-json',
-    json.dumps([1, 2, 3]),
-    json.dumps({'version': 999, 'review': None}),
-    json.dumps({'version': 1}),
-    json.dumps({'version': 1, 'review': 'bad'}),
-    json.dumps({'version': 1, 'review': {'head_ref': ''}}),
-    json.dumps({'version': 1, 'review': {'elements': []}}),
-    json.dumps({'version': 1, 'review': {'elements': {'a': 'bad'}}}),
-    json.dumps({
-        'version': 1,
-        'review': {
-            'elements': {
-                'a': [{'recommendation': 'BOGUS', 'rationale': 'x'}],
+@pytest.mark.parametrize(('payload', 'expected_match'), [
+    ('not-json', r'^Invalid review JSON payload$'),
+    (json.dumps([1, 2, 3]), r'^Review JSON root must be an object$'),
+    (
+        json.dumps({'version': 999, 'review': None}),
+        r'^Unsupported review schema version: 999$',
+    ),
+    (json.dumps({'version': 1}), r"^Review JSON missing required 'review'"),
+    (
+        json.dumps({'version': 1, 'review': 'bad'}),
+        r'^Review payload must be a mapping$',
+    ),
+    (
+        json.dumps({'version': 1, 'review': {'head_ref': ''}}),
+        r'^Review head_ref must be a non-empty string$',
+    ),
+    (
+        json.dumps({'version': 1, 'review': {'elements': []}}),
+        r'^Review elements must be a mapping$',
+    ),
+    (
+        json.dumps({'version': 1, 'review': {'elements': {'a': 'bad'}}}),
+        r"^Invalid criteria list for element 'a'$",
+    ),
+    (
+        json.dumps({
+            'version': 1,
+            'review': {
+                'elements': {
+                    'a': [{'recommendation': 'BOGUS', 'rationale': 'x'}],
+                },
             },
-        },
-    }),
-    json.dumps({
-        'version': 1,
-        'review': {
-            'annotations': [{
-                'file': 'a.yaml',
-                'start_line': 5,
-                'end_line': 5,
-                'message': 'x',
-            }],
-        },
-    }),
-    json.dumps({
-        'version': 1,
-        'review': {
-            'annotations': [{
-                'file': 'a.yaml',
-                'start_line': True,
-                'end_line': 5,
-                'message': 'x',
-            }],
-        },
-    }),
+        }),
+        r"^Invalid recommendation 'BOGUS'$",
+    ),
+    (
+        json.dumps({
+            'version': 1,
+            'review': {
+                'annotations': [{
+                    'file': 'a.yaml',
+                    'start_line': 5,
+                    'end_line': 5,
+                    'message': 'x',
+                }],
+            },
+        }),
+        r'^Invalid annotation line range: 5\.\.5$',
+    ),
+    (
+        json.dumps({
+            'version': 1,
+            'review': {
+                'annotations': [{
+                    'file': 'a.yaml',
+                    'start_line': True,
+                    'end_line': 5,
+                    'message': 'x',
+                }],
+            },
+        }),
+        r'^Invalid annotation line range: True\.\.5$',
+    ),
 ])
-def test_loads_review_invalid(payload: str) -> None:
-    with pytest.raises(ValueError):
+def test_loads_review_invalid(payload: str, expected_match: str) -> None:
+    with pytest.raises(ValueError, match=expected_match):
         loads_review(payload)
