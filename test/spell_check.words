@@ -1,6 +1,8 @@
 addfinalizer
 apache
 archlinux
+argparse
+autospec
 autouse
 backend
 bubblify

@@ -1,6 +1,7 @@
 # Copyright 2024 Open Source Robotics Foundation, Inc.
 # Licensed under the Apache License, Version 2.0
 
+import json
 import os
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +10,8 @@ import pytest
 from rosdistro_reviewer.review import _should_use_color
 from rosdistro_reviewer.review import Annotation
 from rosdistro_reviewer.review import Criterion
+from rosdistro_reviewer.review import dumps_review
+from rosdistro_reviewer.review import loads_review
 from rosdistro_reviewer.review import Recommendation
 from rosdistro_reviewer.review import Review
 
@@ -110,3 +113,91 @@ def test_to_text_grouped_annotations():
     assert text.count('test_review.py') == 1
     assert 'First comment on exact same block' in text
     assert 'Second comment on exact same block' in text
+
+
+def test_json_round_trip() -> None:
+    assert loads_review(dumps_review(None)) is None
+
+    review = Review(head_ref='0123456789012345678901234567890123456789')
+    review.elements['rosdep'] = [
+        Criterion(Recommendation.APPROVE, 'Looks good'),
+        Criterion(Recommendation.CRITICAL, 'Syntax error'),
+    ]
+    review.annotations.append(
+        Annotation('rosdep/base.yaml', range(10, 13), 'Fix indentation'))
+
+    restored = loads_review(dumps_review(review))
+    assert restored is not None
+    assert restored.head_ref == review.head_ref
+    assert restored.elements == review.elements
+    assert restored.annotations == review.annotations
+    assert restored.recommendation == Recommendation.CRITICAL
+
+
+@pytest.mark.parametrize(('payload', 'expected_match'), [
+    ('not-json', r'^Invalid review JSON payload$'),
+    (json.dumps([1, 2, 3]), r'^Review JSON root must be an object$'),
+    (
+        json.dumps({'version': 999, 'review': None}),
+        r'^Unsupported review schema version: 999$',
+    ),
+    (json.dumps({'version': 1}), r"^Review JSON missing required 'review'"),
+    (
+        json.dumps({'version': 1, 'review': 'bad'}),
+        r'^Review payload must be a mapping$',
+    ),
+    (
+        json.dumps({'version': 1, 'review': {'head_ref': ''}}),
+        r'^Review head_ref must be a non-empty string$',
+    ),
+    (
+        json.dumps({'version': 1, 'review': {'elements': []}}),
+        r'^Review elements must be a mapping$',
+    ),
+    (
+        json.dumps({'version': 1, 'review': {'elements': {'a': 'bad'}}}),
+        r"^Invalid criteria list for element 'a'$",
+    ),
+    (
+        json.dumps({
+            'version': 1,
+            'review': {
+                'elements': {
+                    'a': [{'recommendation': 'BOGUS', 'rationale': 'x'}],
+                },
+            },
+        }),
+        r"^Invalid recommendation 'BOGUS'$",
+    ),
+    (
+        json.dumps({
+            'version': 1,
+            'review': {
+                'annotations': [{
+                    'file': 'a.yaml',
+                    'start_line': 5,
+                    'end_line': 5,
+                    'message': 'x',
+                }],
+            },
+        }),
+        r'^Invalid annotation line range: 5\.\.5$',
+    ),
+    (
+        json.dumps({
+            'version': 1,
+            'review': {
+                'annotations': [{
+                    'file': 'a.yaml',
+                    'start_line': True,
+                    'end_line': 5,
+                    'message': 'x',
+                }],
+            },
+        }),
+        r'^Invalid annotation line range: True\.\.5$',
+    ),
+])
+def test_loads_review_invalid(payload: str, expected_match: str) -> None:
+    with pytest.raises(ValueError, match=expected_match):
+        loads_review(payload)

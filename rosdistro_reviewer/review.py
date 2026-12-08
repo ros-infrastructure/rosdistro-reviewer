@@ -4,16 +4,21 @@
 from collections import namedtuple
 from enum import IntEnum
 import itertools
+import json
 import os
 from pathlib import Path
 import re
 import sys
 import textwrap
+from typing import Any
 from typing import Dict
 from typing import List
+from typing import Mapping
 from typing import Optional
 from typing import Tuple
 from typing import Union
+
+REVIEW_SCHEMA_VERSION = 1
 
 
 def _should_use_color() -> bool:
@@ -286,3 +291,160 @@ class Review:
                 '  ¦ ', predicate=lambda _: True)
 
         return result
+
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        Convert this review to a JSON-compatible dictionary.
+
+        :returns: Dictionary representation of this review.
+        """
+        elements: Dict[str, List[Dict[str, str]]] = {}
+        for element, criteria in self._elements.items():
+            elements[element] = [
+                {
+                    'recommendation': criterion.recommendation.name,
+                    'rationale': criterion.rationale,
+                }
+                for criterion in criteria
+            ]
+
+        return {
+            'head_ref': self._head_ref,
+            'elements': elements,
+            'annotations': [
+                {
+                    'file': annotation.file,
+                    'start_line': annotation.lines.start,
+                    'end_line': annotation.lines.stop,
+                    'message': annotation.message,
+                }
+                for annotation in self._annotations
+            ],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> 'Review':
+        """
+        Construct and validate a Review from a dictionary representation.
+
+        :param data: Dictionary produced by :meth:`to_dict`.
+        :returns: A validated Review instance.
+        :raises ValueError: If the dictionary does not match the expected
+          schema.
+        """
+        if not isinstance(data, Mapping):
+            raise ValueError('Review payload must be a mapping')
+
+        head_ref = data.get('head_ref')
+        if head_ref is not None and (
+            not isinstance(head_ref, str) or not head_ref
+        ):
+            raise ValueError('Review head_ref must be a non-empty string')
+
+        review = cls(head_ref=head_ref)
+        review.elements.update(_parse_elements(data.get('elements', {})))
+        review.annotations.extend(
+            _parse_annotations(data.get('annotations', [])))
+        return review
+
+
+def _parse_elements(elements_raw: Any) -> Dict[str, List[Criterion]]:
+    if not isinstance(elements_raw, Mapping):
+        raise ValueError('Review elements must be a mapping')
+
+    parsed: Dict[str, List[Criterion]] = {}
+    for element, criteria_raw in elements_raw.items():
+        if not isinstance(element, str) or not isinstance(criteria_raw, list):
+            raise ValueError(
+                f'Invalid criteria list for element {element!r}')
+        criteria: List[Criterion] = []
+        for item in criteria_raw:
+            if not isinstance(item, Mapping):
+                raise ValueError('Criterion entry must be a mapping')
+            rec_name = item.get('recommendation')
+            rationale = item.get('rationale')
+            if (
+                not isinstance(rec_name, str) or
+                rec_name not in Recommendation.__members__
+            ):
+                raise ValueError(f'Invalid recommendation {rec_name!r}')
+            if not isinstance(rationale, str):
+                raise ValueError('Criterion rationale must be a string')
+            criteria.append(Criterion(Recommendation[rec_name], rationale))
+        parsed[element] = criteria
+    return parsed
+
+
+def _parse_annotations(annotations_raw: Any) -> List[Annotation]:
+    if not isinstance(annotations_raw, list):
+        raise ValueError('Review annotations must be a list')
+
+    parsed: List[Annotation] = []
+    for item in annotations_raw:
+        if not isinstance(item, Mapping):
+            raise ValueError('Annotation entry must be a mapping')
+        file_path = item.get('file')
+        start_line = item.get('start_line')
+        end_line = item.get('end_line')
+        message = item.get('message')
+        if not isinstance(file_path, str) or not file_path:
+            raise ValueError('Annotation file must be a non-empty string')
+        if (
+            isinstance(start_line, bool) or
+            not isinstance(start_line, int) or
+            isinstance(end_line, bool) or
+            not isinstance(end_line, int) or
+            start_line < 1 or
+            end_line <= start_line
+        ):
+            raise ValueError(
+                'Invalid annotation line range: '
+                f'{start_line!r}..{end_line!r}')
+        if not isinstance(message, str):
+            raise ValueError('Annotation message must be a string')
+        parsed.append(
+            Annotation(file_path, range(start_line, end_line), message))
+    return parsed
+
+
+def dumps_review(review: Optional[Review]) -> str:
+    """
+    Serialize an optional Review to a JSON string.
+
+    :param review: The review to serialize, or ``None``.
+    :returns: JSON string representation.
+    """
+    payload = {
+        'version': REVIEW_SCHEMA_VERSION,
+        'review': review.to_dict() if review is not None else None,
+    }
+    return json.dumps(payload, indent=2)
+
+
+def loads_review(payload: str) -> Optional[Review]:
+    """
+    Load and validate an optional Review from a JSON string.
+
+    :param payload: JSON string created by :func:`dumps_review`.
+    :returns: A validated :class:`Review` instance, or ``None``.
+    :raises ValueError: If the payload is malformed or unsupported.
+    """
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise ValueError('Invalid review JSON payload') from exc
+
+    if not isinstance(data, Mapping):
+        raise ValueError('Review JSON root must be an object')
+
+    version = data.get('version')
+    if version != REVIEW_SCHEMA_VERSION:
+        raise ValueError(f'Unsupported review schema version: {version!r}')
+
+    if 'review' not in data:
+        raise ValueError("Review JSON missing required 'review' field")
+
+    raw_review = data['review']
+    if raw_review is None:
+        return None
+    return Review.from_dict(raw_review)

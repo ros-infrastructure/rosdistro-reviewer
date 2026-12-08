@@ -1,6 +1,7 @@
 # Copyright 2024 Open Source Robotics Foundation, Inc.
 # Licensed under the Apache License, Version 2.0
 
+import argparse
 from pathlib import Path
 from typing import List
 from typing import Optional
@@ -14,6 +15,7 @@ import pytest
 from rosdistro_reviewer.element_analyzer import ElementAnalyzerExtensionPoint
 from rosdistro_reviewer.review import Annotation
 from rosdistro_reviewer.review import Criterion
+from rosdistro_reviewer.review import loads_review
 from rosdistro_reviewer.review import Recommendation
 from rosdistro_reviewer.review import Review
 from rosdistro_reviewer.submitter import ReviewSubmitterExtensionPoint
@@ -144,3 +146,60 @@ def test_verb_review_reftable(empty_repo_reftable):
         with pytest.raises(RuntimeError) as e:
             extension.main(context=context)
         assert 'reftable reference storage format' in str(e.value)
+
+
+def test_verb_review_output_and_input_json(empty_repo, tmp_path) -> None:
+    parser = argparse.ArgumentParser()
+    extension = ReviewVerb()
+    extension.add_arguments(parser=parser)
+
+    review_file = tmp_path / 'nested' / 'review.json'
+    review = Review(head_ref='0123456789012345678901234567890123456789')
+    review.elements['rosdep'] = [
+        Criterion(Recommendation.CRITICAL, 'Bad key'),
+    ]
+    review.annotations.append(
+        Annotation('rosdep/base.yaml', range(2, 3), 'Fix key'))
+
+    analyze_context = CommandContext(
+        command_name='rosdistro-reviewer',
+        args=parser.parse_args([
+            '--target-ref', 'HEAD~1',
+            '--head-ref', 'HEAD',
+            '--output-json', str(review_file),
+        ]))
+
+    with patch(
+        'rosdistro_reviewer.verb.review.Path.cwd',
+        autospec=True,
+        return_value=Path(empty_repo.working_tree_dir),
+    ), patch(
+        'rosdistro_reviewer.verb.review.analyze',
+        autospec=True,
+        return_value=review,
+    ):
+        assert 1 == extension.main(context=analyze_context)
+
+    loaded = loads_review(review_file.read_text(encoding='utf-8'))
+    assert loaded is not None
+    assert loaded.elements == review.elements
+
+    submit_context = CommandContext(
+        command_name='rosdistro-reviewer',
+        args=parser.parse_args([
+            '--input-json', str(review_file),
+        ]))
+
+    with patch(
+        'rosdistro_reviewer.verb.review.submit_review',
+        autospec=True,
+    ) as mock_submit, patch(
+        'rosdistro_reviewer.verb.review._find_repo_root',
+        autospec=True,
+    ) as mock_find_root:
+        assert 0 == extension.main(context=submit_context)
+        mock_find_root.assert_not_called()
+        mock_submit.assert_called_once()
+        submitted_review = mock_submit.call_args[0][1]
+        assert submitted_review.elements == review.elements
+        assert submitted_review.annotations == review.annotations

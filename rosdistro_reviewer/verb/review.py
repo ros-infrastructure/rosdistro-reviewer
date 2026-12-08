@@ -9,6 +9,8 @@ from colcon_core.logging import get_effective_console_level
 from colcon_core.plugin_system import satisfies_version
 from colcon_core.verb import VerbExtensionPoint
 from rosdistro_reviewer.element_analyzer import analyze
+from rosdistro_reviewer.review import dumps_review
+from rosdistro_reviewer.review import loads_review
 from rosdistro_reviewer.review import Recommendation
 from rosdistro_reviewer.submitter import add_review_submitter_arguments
 from rosdistro_reviewer.submitter import submit_review
@@ -53,15 +55,40 @@ class ReviewVerb(VerbExtensionPoint):
             '--head-ref', default=None, metavar='COMMITTISH',
             help='Git commit-ish which contains changes that should be '
                  'reviewed (default: uncommitted changes)')
+        json_group = parser.add_mutually_exclusive_group()
+        json_group.add_argument(
+            '--output-json', default=None, metavar='PATH',
+            help='Write the generated review as JSON to PATH')
+        json_group.add_argument(
+            '--input-json', default=None, metavar='PATH',
+            help='Load a previously generated review JSON from PATH instead '
+                 'of analyzing a repository')
 
         add_review_submitter_arguments(parser)
 
     def main(self, *, context):  # noqa: D102
+        input_json = getattr(context.args, 'input_json', None)
+        output_json = getattr(context.args, 'output_json', None)
+
+        if isinstance(input_json, (str, Path)):
+            review = loads_review(
+                Path(input_json).read_text(encoding='utf-8'))
+            if review:
+                print('\n' + review.to_text(root=None) + '\n')
+                submit_review(context.args, review)
+            return 0
+
         root = _find_repo_root()
         review = analyze(
             root,
             target_ref=context.args.target_ref,
             head_ref=context.args.head_ref)
+
+        if isinstance(output_json, (str, Path)):
+            output_path = Path(output_json)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(
+                dumps_review(review), encoding='utf-8')
 
         if review:
             text_root = root if context.args.head_ref is None else None
