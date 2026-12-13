@@ -17,9 +17,12 @@ from colcon_core.plugin_system import satisfies_version
 from git import Repo
 from rosdistro_reviewer.element_analyzer import ElementAnalyzerExtensionPoint
 from rosdistro_reviewer.git_lines import get_added_lines
+from rosdistro_reviewer.new_package import render_checklist
 from rosdistro_reviewer.review import Annotation
+from rosdistro_reviewer.review import Checklist
 from rosdistro_reviewer.review import Criterion
 from rosdistro_reviewer.review import Recommendation
+from rosdistro_reviewer.source_scan import fetch_and_scan
 from rosdistro_reviewer.yaml_changes import get_changed_yaml
 from rosdistro_reviewer.yaml_changes import prune_changed_yaml
 import yaml
@@ -587,6 +590,36 @@ def _check_distribution_header(
             'Distribution file headers must not be modified'))
 
 
+def _check_new_packages(
+    criteria: List[Criterion],
+    index: Dict[str, Any],
+) -> None:
+    # A repository added to several distributions only needs one checklist
+    new_repos: Dict[Tuple[str, str, Optional[str]], List[str]] = {}
+    for distro_name, distro in (index or {}).items():
+        for repos in (distro or {}).values():
+            for repo_name, repo in (repos or {}).items():
+                # The key is only annotated when the whole entry is new
+                if not getattr(repo_name, '__lines__', None):
+                    continue
+                source = repo.get('source') or repo.get('doc')
+                if not source or not source.get('url'):
+                    continue
+                version = source.get('version')
+                key = (
+                    str(repo_name), str(source['url']),
+                    str(version) if version else None)
+                new_repos.setdefault(key, []).append(distro_name)
+
+    for (repo_name, url, version), distros in new_repos.items():
+        body = render_checklist(url, fetch_and_scan(url, version))
+        criteria.append(Criterion(
+            Recommendation.NEUTRAL,
+            Checklist(
+                f"New repository '{repo_name}' ({', '.join(distros)}) "
+                'needs review', body)))
+
+
 def _read_index(
     path: Path,
     target_ref: Optional[str] = None,
@@ -710,6 +743,7 @@ class RosdistroAnalyzer(ElementAnalyzerExtensionPoint):
         logger.info('Performing analysis on ROS distribution changes...')
 
         _check_repository_names(criteria, annotations, index, entities)
+        _check_new_packages(criteria, index)
         _check_package_names(criteria, annotations, index, entities)
         _check_gbp_org(criteria, annotations, index)
         _check_bloom_version(criteria, annotations, index)

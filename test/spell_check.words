@@ -1,4 +1,6 @@
 addfinalizer
+agpl
+ament
 apache
 archlinux
 autouse
@@ -17,15 +19,20 @@ diffs
 distro
 distros
 eoan
+etree
+eupl
 filepath
+findtext
 fixturenames
 followup
 fred
 functools
 gentoo
 github
+grep
 hexsha
 https
+ignorecase
 india
 isatty
 isdigit
@@ -34,6 +41,7 @@ itertools
 jessie
 juliet
 lenny
+lgpl
 libcontrol
 libdelta
 libecho
@@ -47,6 +55,7 @@ metafunc
 mktemp
 mypy
 namedtuple
+ncsa
 noop
 noqa
 openrobotics
@@ -54,6 +63,7 @@ opensource
 patchset
 pathlib
 plugin
+postgre
 prepend
 pycqa
 pytest
@@ -73,7 +83,10 @@ rtype
 runpy
 scspell
 setuptools
+spdx
+symlink
 takewhile
+tempfile
 thomas
 todo
 traceback
@@ -86,10 +99,12 @@ utopic
 waldo
 whisky
 xenial
+xmls
 yakkety
 yaml
 yamllint
 yankee
+zlib
 zulip
 zulipchat
 zulu
