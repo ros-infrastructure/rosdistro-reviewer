@@ -186,6 +186,22 @@ Annotation = namedtuple('Annotation', ('file', 'lines', 'message'))
 Criterion = namedtuple('Criterion', ('recommendation', 'rationale'))
 
 
+class Checklist(str):
+    """
+    A criterion rationale which carries a block of markdown.
+
+    The string value is the rationale. The body is appended to the review
+    verbatim, so that its formatting is preserved.
+    """
+
+    body: str
+
+    def __new__(cls, rationale: str, body: str) -> 'Checklist':  # noqa: D102
+        instance = super().__new__(cls, rationale)
+        instance.body = body
+        return instance
+
+
 class Review:
     """High-level representation of a rosdistro code review."""
 
@@ -222,8 +238,19 @@ class Review:
             (criterion.recommendation for criterion in criteria),
             default=Recommendation.NEUTRAL)
 
-    def summarize(self) -> str:
-        """Summarize the review elements."""
+    def _checklists(self) -> str:
+        return ''.join(
+            f'\n\n### {criterion.rationale}\n\n{criterion.rationale.body}'
+            for criteria in self.elements.values()
+            for criterion in criteria
+            if isinstance(criterion.rationale, Checklist))
+
+    def summarize(self, *, checklists: bool = True) -> str:
+        """
+        Summarize the review elements.
+
+        :param checklists: Whether to append any checklist blocks.
+        """
         if not self._elements:
             return '(No changes to supported elements were detected)'
 
@@ -235,6 +262,9 @@ class Review:
             for criterion in criteria:
                 message += '\n* ' + criterion.recommendation.as_symbol()
                 message += ' ' + textwrap.indent(criterion.rationale, '  ')[2:]
+
+        if checklists:
+            message += self._checklists()
 
         return message
 
@@ -258,7 +288,7 @@ class Review:
         if colored is None:
             colored = _should_use_color()
 
-        message = self.summarize()
+        message = self.summarize(checklists=False)
         recommendation = self.recommendation
 
         rec_text = recommendation.as_text(colored=colored)
@@ -266,6 +296,9 @@ class Review:
             f' {recommendation.as_symbol()} {rec_text}\n' +
             _bubblify_text(message, width=width - 2),
             ' ')
+
+        # Not wrapped or indented so that it can be copied as-is
+        result += self._checklists()
 
         grouped_annotations: Dict[Tuple[str, range], List[str]] = {}
         for annotation in self.annotations:

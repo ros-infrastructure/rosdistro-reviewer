@@ -133,6 +133,15 @@ def mock_github_collaborator_permission_api():
         yield mock_responses
 
 
+@pytest.fixture(autouse=True)
+def skip_new_package_checklists():
+    # New packages always need manual review, and are tested separately
+    with patch(
+        'rosdistro_reviewer.element_analyzer.rosdistro._check_new_packages',
+    ):
+        yield
+
+
 @pytest.fixture
 def rosdistro_index_repo(empty_repo) -> Iterable[Repo]:
     repo_dir = Path(empty_repo.working_tree_dir)
