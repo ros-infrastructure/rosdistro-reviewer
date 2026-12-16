@@ -11,6 +11,7 @@ colcon
 committish
 connectionpool
 corge
+crlf
 debian
 deduplication
 deepcopy
@@ -36,7 +37,6 @@ iterdir
 itertools
 jessie
 juliet
-keepends
 lenny
 libcontrol
 libdelta

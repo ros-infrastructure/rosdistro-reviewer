@@ -12,6 +12,8 @@ from unittest.mock import patch
 from git import Repo
 import pytest
 import responses
+from rosdistro_reviewer.element_analyzer.rosdistro import \
+    _check_distribution_header
 from rosdistro_reviewer.element_analyzer.rosdistro import RosdistroAnalyzer
 from rosdistro_reviewer.review import Recommendation
 import yaml
@@ -764,3 +766,52 @@ def test_distribution_header_unmodified(empty_repo):
     criteria, _ = extension.analyze(repo_dir)
     assert criteria
     assert not any('headers' in c.rationale for c in criteria)
+
+
+@pytest.mark.parametrize('committed', (True, False))
+@pytest.mark.parametrize('scenario', (
+    'added', 'crlf', 'removed', 'no_repositories', 'unchanged'))
+def test_distribution_header_skipped(empty_repo, committed, scenario):
+    repo_dir = Path(empty_repo.working_tree_dir)
+    dist_file = Path('humble') / 'distribution.yaml'
+    file_path = repo_dir / dist_file
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # The repository needs a commit to compare against
+    (repo_dir / 'README').write_text('rosdistro\n')
+    empty_repo.index.add([str(repo_dir / 'README')])
+    if scenario != 'added':
+        file_path.write_text(
+            '%YAML 1.1\n---\n' +
+            ('' if scenario == 'no_repositories' else 'repositories: {}\n'))
+        empty_repo.index.add([str(file_path)])
+    empty_repo.index.commit('Base')
+
+    if scenario == 'removed':
+        file_path.unlink()
+        if committed:
+            empty_repo.index.remove([str(file_path)])
+    elif scenario == 'added':
+        file_path.write_text('# new\n---\nrepositories: {}\n')
+        if committed:
+            empty_repo.index.add([str(file_path)])
+    elif scenario == 'crlf':
+        # Same header with Windows line endings
+        file_path.write_bytes(b'%YAML 1.1\r\n---\r\nrepositories: {}\r\n')
+        if committed:
+            empty_repo.index.add([str(file_path)])
+    elif scenario == 'no_repositories':
+        file_path.write_text('%YAML 1.1\n# changed\n---\n')
+        if committed:
+            empty_repo.index.add([str(file_path)])
+    if committed and scenario != 'unchanged':
+        empty_repo.index.commit('Head')
+
+    criteria = []
+    annotations = []
+    _check_distribution_header(
+        criteria, annotations, repo_dir, [str(dist_file)],
+        'HEAD~1' if committed and scenario != 'unchanged' else None,
+        'HEAD' if committed else None)
+    assert not criteria
+    assert not annotations
