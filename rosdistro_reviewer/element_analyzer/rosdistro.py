@@ -556,8 +556,9 @@ def _check_maintainer_authorization(
 
 
 def _split_header(data: str) -> Optional[List[str]]:
-    # The header is everything above the 'repositories' key
-    lines = data.splitlines(keepends=True)
+    # The header is everything above the 'repositories' key. Line endings
+    # are normalized so a Windows working tree compares equal to the blobs.
+    lines = [line + '\n' for line in data.splitlines()]
     for idx, line in enumerate(lines):
         if line.startswith('repositories:'):
             return lines[:idx]
