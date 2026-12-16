@@ -696,8 +696,57 @@ def test_distribution_header_modified(empty_repo, with_release_change):
         'headers' in c.rationale for c in criteria)
     assert any(
         Path(a.file) == Path('humble/distribution.yaml') and
-        a.lines == range(2, 3)
+        a.lines == range(2, 3) and
+        a.suggestion ==
+        '# see REP 143: https://reps.openrobotics.org/rep-0143/\n'
         for a in annotations)
+
+
+def _header_annotations_between(repo, old_header, new_header):
+    repo_dir = Path(repo.working_tree_dir)
+    file_path, index_path = _write_with_header(repo_dir, old_header, '1.0.0-1')
+    repo.index.add([str(file_path), str(index_path)])
+    repo.index.commit('Add distribution')
+
+    _write_with_header(repo_dir, new_header, '1.0.1-1')
+    repo.index.add([str(file_path)])
+    repo.index.commit('Release foo')
+
+    criteria, annotations = RosdistroAnalyzer().analyze(
+        repo_dir, target_ref='HEAD~1', head_ref='HEAD')
+    assert any(
+        Recommendation.DISAPPROVE == c.recommendation and
+        'headers' in c.rationale for c in criteria)
+    return [
+        (a.lines, a.suggestion) for a in annotations
+        if a.suggestion is not None]
+
+
+@pytest.mark.usefixtures('mock_github_event')
+def test_distribution_header_line_removed(empty_repo):
+    assert _header_annotations_between(
+        empty_repo,
+        '%YAML 1.1\n# ROS distribution file\n---\n',
+        '%YAML 1.1\n---\n',
+    ) == [(range(1, 2), '%YAML 1.1\n# ROS distribution file\n')]
+
+
+@pytest.mark.usefixtures('mock_github_event')
+def test_distribution_header_first_line_removed(empty_repo):
+    assert _header_annotations_between(
+        empty_repo,
+        '%YAML 1.1\n# ROS distribution file\n---\n',
+        '# ROS distribution file\n---\n',
+    ) == [(range(1, 2), '%YAML 1.1\n# ROS distribution file\n')]
+
+
+@pytest.mark.usefixtures('mock_github_event')
+def test_distribution_header_line_added(empty_repo):
+    assert _header_annotations_between(
+        empty_repo,
+        '%YAML 1.1\n---\n',
+        '%YAML 1.1\n# extra\n# lines\n---\n',
+    ) == [(range(2, 4), '')]
 
 
 @pytest.mark.usefixtures('mock_github_event')

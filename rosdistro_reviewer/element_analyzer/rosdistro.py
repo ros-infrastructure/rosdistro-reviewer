@@ -2,6 +2,7 @@
 # Licensed under the Apache License, Version 2.0
 
 import copy
+import difflib
 from functools import lru_cache
 import itertools
 import json
@@ -16,7 +17,7 @@ from colcon_core.logging import colcon_logger
 from colcon_core.plugin_system import satisfies_version
 from git import Repo
 from rosdistro_reviewer.element_analyzer import ElementAnalyzerExtensionPoint
-from rosdistro_reviewer.git_lines import get_added_lines
+from rosdistro_reviewer.git_lines import resolve_refs
 from rosdistro_reviewer.review import Annotation
 from rosdistro_reviewer.review import Criterion
 from rosdistro_reviewer.review import Recommendation
@@ -542,32 +543,79 @@ def _check_maintainer_authorization(
     criteria.append(Criterion(recommendation, message))
 
 
+def _split_header(data: str) -> Optional[List[str]]:
+    # The header is everything above the 'repositories' key
+    lines = data.splitlines(keepends=True)
+    for idx, line in enumerate(lines):
+        if line.startswith('repositories:'):
+            return lines[:idx]
+    return None
+
+
+def _header_annotations(dist_file, base_header, head_header):
+    """Annotate each header change with a suggestion that reverts it."""
+    matcher = difflib.SequenceMatcher(
+        None, base_header, head_header, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == 'equal':
+            continue
+        original = ''.join(base_header[i1:i2])
+        if j1 < j2:
+            lines = range(j1 + 1, j2 + 1)
+            suggestion = original
+        elif j1 > 0:
+            # Lines were removed: anchor on the line above and restore them
+            lines = range(j1, j1 + 1)
+            suggestion = head_header[j1 - 1] + original
+        else:
+            lines = range(1, 2)
+            suggestion = original + (head_header[0] if head_header else '')
+        yield Annotation(
+            dist_file, lines,
+            'The header of a distribution file should not be '
+            'modified as part of a release',
+            suggestion)
+
+
 def _check_distribution_header(
     criteria, annotations, path, dist_files, target_ref, head_ref,
 ):
-    added = get_added_lines(
-        path, target_ref=target_ref, head_ref=head_ref,
-        paths=sorted(set(dist_files))) or {}
-
     found = False
-    for dist_file, ranges in added.items():
-        if head_ref is not None:
-            with Repo(path) as repo:
-                data = repo.tree(head_ref)[
-                    Path(dist_file).as_posix()].data_stream.read().decode()
-        else:
-            data = (path / dist_file).read_text()
-        # The header is everything above the 'repositories' key
-        header_end = 1 + next(
-            (i for i, line in enumerate(data.splitlines())
-             if line.startswith('repositories:')), 0)
-        for lines in ranges:
-            if lines.start < header_end:
-                found = True
-                annotations.append(Annotation(
-                    dist_file, range(lines.start, min(lines.stop, header_end)),
-                    'The header of a distribution file should not be '
-                    'modified as part of a release'))
+    with Repo(path) as repo:
+        base, head = resolve_refs(
+            repo, target_ref=target_ref, head_ref=head_ref)
+        for dist_file in sorted(set(dist_files)):
+            posix_path = Path(dist_file).as_posix()
+            try:
+                base_blob = base.tree[posix_path]
+            except KeyError:
+                # New distribution file, nothing to compare against
+                continue
+            if head is not None:
+                try:
+                    head_blob = head.tree[posix_path]
+                except KeyError:
+                    continue
+                if head_blob.binsha == base_blob.binsha:
+                    continue
+                head_data = head_blob.data_stream.read().decode()
+            else:
+                head_file = path / dist_file
+                if not head_file.is_file():
+                    continue
+                head_data = head_file.read_text()
+
+            base_header = _split_header(
+                base_blob.data_stream.read().decode())
+            head_header = _split_header(head_data)
+            if base_header is None or head_header is None:
+                continue
+            if base_header == head_header:
+                continue
+
+            found = True
+            annotations.extend(
+                _header_annotations(dist_file, base_header, head_header))
 
     if found:
         criteria.append(Criterion(

@@ -1,8 +1,10 @@
 addfinalizer
 apache
 archlinux
+autojunk
 autouse
 backend
+binsha
 bubblify
 buildfarm
 colcon
@@ -13,6 +15,7 @@ debian
 deduplication
 deepcopy
 deserialized
+difflib
 diffs
 distro
 distros
@@ -33,6 +36,7 @@ iterdir
 itertools
 jessie
 juliet
+keepends
 lenny
 libcontrol
 libdelta
@@ -49,6 +53,7 @@ mypy
 namedtuple
 noop
 noqa
+opcodes
 openrobotics
 opensource
 patchset
