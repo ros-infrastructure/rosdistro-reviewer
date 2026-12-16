@@ -115,6 +115,20 @@ def populated_review(request: pytest.FixtureRequest) -> Review:
     return review
 
 
+@pytest.mark.parametrize('suggestion,expected', (
+    ('a\nb\n', 'Message\n\n```suggestion\na\nb\n```'),
+    ('a', 'Message\n\n```suggestion\na\n```'),
+    ('', 'Message\n\n```suggestion\n```'),
+    ('```\n', 'Message\n\n````suggestion\n```\n````'),
+))
+def test_suggestion_body(suggestion, expected) -> None:
+    from rosdistro_reviewer.submitter.github import _annotation_body
+    assert _annotation_body(Annotation(
+        'some/file.txt', range(1, 2), 'Message', suggestion)) == expected
+    assert _annotation_body(Annotation(
+        'some/file.txt', range(1, 2), 'Message')) == 'Message'
+
+
 def test_add_arguments() -> None:
     submitter = GitHubSubmitter()
     parser = Mock()

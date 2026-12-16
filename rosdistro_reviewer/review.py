@@ -180,7 +180,22 @@ class Recommendation(IntEnum):
         return text
 
 
-Annotation = namedtuple('Annotation', ('file', 'lines', 'message'))
+Annotation = namedtuple(
+    'Annotation', ('file', 'lines', 'message', 'suggestion'),
+    defaults=(None,))
+Annotation.__doc__ = """
+A comment on a range of lines in a file.
+
+If suggestion is not None, it is the text that should replace the annotated
+lines, which may be empty to suggest removing them.
+"""
+
+
+def _format_suggestion(suggestion: str) -> str:
+    if not suggestion:
+        return 'Suggested change: remove these lines'
+    return 'Suggested change:\n' + textwrap.indent(
+        suggestion, '  ', predicate=lambda _: True).rstrip('\n')
 
 
 Criterion = namedtuple('Criterion', ('recommendation', 'rationale'))
@@ -271,6 +286,9 @@ class Review:
         for annotation in self.annotations:
             key = (annotation.file, annotation.lines)
             grouped_annotations.setdefault(key, []).append(annotation.message)
+            if annotation.suggestion is not None:
+                grouped_annotations[key].append(
+                    _format_suggestion(annotation.suggestion))
 
         for (file, lines), messages in grouped_annotations.items():
             result += '\n' + textwrap.indent(
