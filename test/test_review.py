@@ -110,3 +110,22 @@ def test_to_text_grouped_annotations():
     assert text.count('test_review.py') == 1
     assert 'First comment on exact same block' in text
     assert 'Second comment on exact same block' in text
+
+
+def test_to_text_suggestion():
+    review = Review()
+    review.annotations.append(Annotation(
+        file=__file__,
+        lines=range(1, 2),
+        message='Replace this line',
+        suggestion='# Replacement\n'))
+    review.annotations.append(Annotation(
+        file=__file__,
+        lines=range(4, 5),
+        message='Remove this line',
+        suggestion=''))
+
+    text = review.to_text(colored=False)
+    assert 'Suggested change:' in text
+    assert '# Replacement' in text
+    assert 'Suggested change: remove these lines' in text

@@ -8,7 +8,9 @@ from typing import List
 from typing import Mapping
 from typing import Optional
 from typing import Sequence
+from typing import Tuple
 
+from git import Commit
 from git import Repo
 import unidiff
 
@@ -26,6 +28,46 @@ def _rangeify(sequence: Iterable[int]) -> Iterable[range]:
 
     if chunk_start is not None and chunk_last is not None:
         yield range(chunk_start, chunk_last + 1)
+
+
+def resolve_refs(
+    repo: Repo,
+    *,
+    target_ref: Optional[str] = None,
+    head_ref: Optional[str] = None,
+) -> Tuple[Commit, Optional[Commit]]:
+    """
+    Resolve the commits a set of changes should be compared between.
+
+    :param repo: The git repository
+    :param target_ref: The git ref to base the diff from
+    :param head_ref: The git ref where the changes have been made, or None
+      for the working tree
+
+    :returns: The merge base commit and the head commit, which is None
+      for the working tree
+    """
+    if head_ref is not None:
+        head = repo.commit(head_ref)
+    else:
+        head = None
+
+    if target_ref is not None:
+        target = repo.commit(target_ref)
+    elif head is not None:
+        target = head.parents[0]
+    else:
+        target = repo.head.commit
+
+    if head is None:
+        return target, None
+
+    for base in repo.merge_base(target, head):
+        if base is not None:
+            return base, head
+
+    raise RuntimeError(
+        f"No merge base found between '{target_ref}' and '{head_ref}'")
 
 
 def get_added_lines(
@@ -47,28 +89,8 @@ def get_added_lines(
         ranges, or None if no changes were detected
     """
     with Repo(path) as repo:
-        if head_ref is not None:
-            head = repo.commit(head_ref)
-        else:
-            head = None
-
-        if target_ref is not None:
-            target = repo.commit(target_ref)
-        elif head is not None:
-            target = head.parents[0]
-        else:
-            target = repo.head.commit
-
-        if head is not None:
-            for base in repo.merge_base(target, head):
-                if base is not None:
-                    break
-            else:
-                raise RuntimeError(
-                    f"No merge base found between '{target_ref}' and "
-                    f"'{head_ref}'")
-        else:
-            base = target
+        base, head = resolve_refs(
+            repo, target_ref=target_ref, head_ref=head_ref)
 
         diffs = base.diff(head, paths, True)
 
