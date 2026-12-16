@@ -5,7 +5,8 @@ description: >-
 inputs:
   token:
     description: GitHub Authentication Token
-    required: true
+    default: ${{ github.token }}
+    required: false
 
 runs:
   using: composite
