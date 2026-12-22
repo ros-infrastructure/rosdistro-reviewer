@@ -50,7 +50,6 @@ EOL_PLATFORMS = {
         'yakkety',
         'zesty',
         'artful',
-        'bionic',
         'cosmic',
         'disco',
         'eoan',
