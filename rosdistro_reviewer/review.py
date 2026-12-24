@@ -238,9 +238,10 @@ class Review:
             (criterion.recommendation for criterion in criteria),
             default=Recommendation.NEUTRAL)
 
-    def _checklists(self) -> str:
-        return ''.join(
-            f'\n\n### {criterion.rationale}\n\n{criterion.rationale.body}'
+    def checklists(self) -> str:
+        """Get the markdown of any checklist blocks, or an empty string."""
+        return '\n\n'.join(
+            f'### {criterion.rationale}\n\n{criterion.rationale.body}'
             for criteria in self.elements.values()
             for criterion in criteria
             if isinstance(criterion.rationale, Checklist))
@@ -263,8 +264,9 @@ class Review:
                 message += '\n* ' + criterion.recommendation.as_symbol()
                 message += ' ' + textwrap.indent(criterion.rationale, '  ')[2:]
 
-        if checklists:
-            message += self._checklists()
+        checklist_text = self.checklists() if checklists else ''
+        if checklist_text:
+            message += '\n\n' + checklist_text
 
         return message
 
@@ -298,7 +300,9 @@ class Review:
             ' ')
 
         # Not wrapped or indented so that it can be copied as-is
-        result += self._checklists()
+        checklist_text = self.checklists()
+        if checklist_text:
+            result += '\n\n' + checklist_text
 
         grouped_annotations: Dict[Tuple[str, range], List[str]] = {}
         for annotation in self.annotations:

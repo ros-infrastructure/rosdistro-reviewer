@@ -11,9 +11,11 @@ from unittest.mock import patch
 import pytest
 import responses
 from rosdistro_reviewer.review import Annotation
+from rosdistro_reviewer.review import Checklist
 from rosdistro_reviewer.review import Criterion
 from rosdistro_reviewer.review import Recommendation
 from rosdistro_reviewer.review import Review
+from rosdistro_reviewer.submitter.github import CHECKLIST_MARKER
 from rosdistro_reviewer.submitter.github import GitHubSubmitter
 
 pytestmark = pytest.mark.github
@@ -53,6 +55,7 @@ def mock_responses() -> Iterable[responses.RequestsMock]:
             json={
                 'number': 95,
                 'url': f'{BASE_PAYLOAD_URL}/pulls/95',
+                'issue_url': f'{BASE_PAYLOAD_URL}/issues/95',
             },
             status=200)
 
@@ -222,3 +225,110 @@ def test_submit_followup(
         c for c in mock_responses.calls if c.request.method == 'PUT'
     ]
     assert len(put_calls) == 1
+
+
+def _checklist_review() -> Review:
+    review = Review(head_ref=MOCK_SHA)
+    review.elements['rosdistro'] = [
+        Criterion(
+            Recommendation.NEUTRAL,
+            Checklist("New repository 'foo' needs review", '- [ ] Item')),
+    ]
+    return review
+
+
+def _checklist_body() -> str:
+    return (
+        f"{CHECKLIST_MARKER}\n### New repository 'foo' needs review\n\n"
+        '- [ ] Item')
+
+
+def _issue_comments(
+    mock_responses: responses.RequestsMock,
+    comments: list,
+) -> None:
+    mock_responses.add(
+        responses.GET,
+        f'{BASE_URL}/issues/95/comments',
+        json=comments,
+        status=200)
+
+
+def _json_body(call) -> dict:
+    body = call.request.body
+    assert isinstance(body, (str, bytes))
+    return json.loads(body)
+
+
+def _submit_checklist_review() -> None:
+    args = Mock()
+    args.github_pull_request = 'ros-infrastructure/rosdistro-reviewer#95'
+    GitHubSubmitter().submit(args, _checklist_review())
+
+
+def test_submit_checklist_comment(
+    github_event_path: Path,
+    mock_responses: responses.RequestsMock,
+) -> None:
+    _issue_comments(mock_responses, [])
+    mock_responses.add(
+        responses.POST,
+        f'{BASE_URL}/issues/95/comments',
+        json={'id': 321},
+        status=201)
+
+    _submit_checklist_review()
+
+    posts = {
+        str(c.request.url).split('?')[0]: _json_body(c)
+        for c in mock_responses.calls if c.request.method == 'POST'
+    }
+    review_body = posts[f'{BASE_URL}/pulls/95/reviews']['body']
+    assert "New repository 'foo' needs review" in review_body
+    assert '- [ ] Item' not in review_body
+    assert posts[f'{BASE_URL}/issues/95/comments']['body'] == (
+        _checklist_body())
+
+
+@pytest.mark.parametrize('same_body', [True, False])
+def test_submit_checklist_comment_existing(
+    github_event_path: Path,
+    mock_responses: responses.RequestsMock,
+    same_body: bool,
+) -> None:
+    _issue_comments(mock_responses, [
+        {
+            'id': 111,
+            'user': {'login': 'someone-else'},
+            'body': CHECKLIST_MARKER,
+            'url': f'{BASE_PAYLOAD_URL}/issues/comments/111',
+        },
+        {
+            'id': 222,
+            'user': {'login': 'github-actions[bot]'},
+            'body': _checklist_body() if same_body else CHECKLIST_MARKER,
+            'url': f'{BASE_PAYLOAD_URL}/issues/comments/222',
+        },
+    ])
+    mock_responses.add(
+        responses.PATCH,
+        f'{BASE_URL}/issues/comments/222',
+        json={'id': 222},
+        status=200)
+
+    _submit_checklist_review()
+
+    comment_posts = [
+        c for c in mock_responses.calls
+        if c.request.method == 'POST' and '/issues/' in str(c.request.url)
+    ]
+    assert not comment_posts
+    patches = [
+        c for c in mock_responses.calls if c.request.method == 'PATCH'
+    ]
+    if same_body:
+        assert not patches
+    else:
+        assert len(patches) == 1
+        assert _json_body(patches[0])['body'] == (
+            _checklist_body())

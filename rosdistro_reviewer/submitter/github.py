@@ -20,6 +20,9 @@ from rosdistro_reviewer.submitter import ReviewSubmitterExtensionPoint
 GITHUB_TOKEN_ENVIRONMENT_VARIABLE = EnvironmentVariable(
     'GITHUB_TOKEN', 'Authentication token secret for GitHub')
 
+# Marks the comment that carries the new package checklists
+CHECKLIST_MARKER = '<!-- rosdistro-reviewer: checklists -->'
+
 INTRODUCTION = """Thanks for sending a pull request to ROS distro!<br><br>
 
 This is an automated tool that helps check your pull request for correctness.
@@ -129,7 +132,8 @@ class GitHubSubmitter(ReviewSubmitterExtensionPoint):
         if review.head_ref:
             create_review_args['commit'] = repo.get_commit(review.head_ref)
 
-        message = review.summarize()
+        # Checklists are long, so they go in a comment of their own
+        message = review.summarize(checklists=False)
         recommendation = review.recommendation
 
         if latest_review is None:
@@ -181,3 +185,21 @@ class GitHubSubmitter(ReviewSubmitterExtensionPoint):
             except Exception as e:  # noqa: B902
                 raise RuntimeError(
                     'Failed to dismiss previously posted review') from e
+
+        checklists = review.checklists()
+        if checklists:
+            _post_checklists(pr, checklists)
+
+
+def _post_checklists(pr, checklists: str) -> None:
+    body = f'{CHECKLIST_MARKER}\n{checklists}'
+    for comment in pr.get_issue_comments():
+        if (
+            comment.user.login == 'github-actions[bot]' and
+            comment.body.startswith(CHECKLIST_MARKER)
+        ):
+            # Edit the earlier comment rather than adding another one
+            if comment.body != body:
+                comment.edit(body)
+            return
+    pr.create_issue_comment(body)
