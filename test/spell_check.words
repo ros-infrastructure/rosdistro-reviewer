@@ -5,8 +5,10 @@ apache
 archlinux
 autouse
 backend
+boostsoftware
 bubblify
 buildfarm
+clausebsd
 colcon
 committish
 connectionpool
@@ -18,6 +20,7 @@ deserialized
 diffs
 distro
 distros
+eclipsepublic
 eoan
 etree
 eupl
@@ -46,6 +49,7 @@ libcontrol
 libdelta
 libecho
 libechot
+licence
 lima
 linter
 linting
@@ -53,9 +57,12 @@ login
 mantic
 metafunc
 mktemp
+modifiedbsd
+mozillapublic
 mypy
 namedtuple
 ncsa
+newbsd
 noop
 noqa
 openrobotics
@@ -83,6 +90,7 @@ rtype
 runpy
 scspell
 setuptools
+simplifiedbsd
 spdx
 symlink
 takewhile

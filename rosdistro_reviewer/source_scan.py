@@ -52,6 +52,49 @@ OSI_APPROVED_LICENSES = frozenset({
     'Zlib',
 })
 
+# Common spellings of licenses, mapped to the SPDX identifiers they likely
+# mean. Keys are normalized with _normalize_license_name. A spelling that
+# doesn't pick one identifier maps to each of the candidates.
+_LICENSE_ALIASES = {
+    'apache': ('Apache-2.0',),
+    'apache2': ('Apache-2.0',),
+    'apache2.0': ('Apache-2.0',),
+    'asl2.0': ('Apache-2.0',),
+    'bsd': ('BSD-2-Clause', 'BSD-3-Clause'),
+    'bsd2': ('BSD-2-Clause',),
+    'bsd2clause': ('BSD-2-Clause',),
+    '2clausebsd': ('BSD-2-Clause',),
+    'simplifiedbsd': ('BSD-2-Clause',),
+    'bsd3': ('BSD-3-Clause',),
+    'bsd3clause': ('BSD-3-Clause',),
+    '3clausebsd': ('BSD-3-Clause',),
+    'newbsd': ('BSD-3-Clause',),
+    'modifiedbsd': ('BSD-3-Clause',),
+    'boost': ('BSL-1.0',),
+    'boostsoftware': ('BSL-1.0',),
+    'boostsoftware1.0': ('BSL-1.0',),
+    'bsl1.0': ('BSL-1.0',),
+    'cc0': ('CC0-1.0',),
+    'eclipsepublic2.0': ('EPL-2.0',),
+    'epl2.0': ('EPL-2.0',),
+    'epl2': ('EPL-2.0',),
+    'gpl2': ('GPL-2.0-only', 'GPL-2.0-or-later'),
+    'gpl2.0': ('GPL-2.0-only', 'GPL-2.0-or-later'),
+    'gpl3': ('GPL-3.0-only', 'GPL-3.0-or-later'),
+    'gpl3.0': ('GPL-3.0-only', 'GPL-3.0-or-later'),
+    'lgpl2.1': ('LGPL-2.1-only', 'LGPL-2.1-or-later'),
+    'lgpl3': ('LGPL-3.0-only', 'LGPL-3.0-or-later'),
+    'lgpl3.0': ('LGPL-3.0-only', 'LGPL-3.0-or-later'),
+    'mit': ('MIT',),
+    'mozillapublic2.0': ('MPL-2.0',),
+    'mpl2': ('MPL-2.0',),
+    'mpl2.0': ('MPL-2.0',),
+    'unlicense': ('Unlicense',),
+}
+
+_SPDX_BY_LOWER = {
+    license_id.lower(): license_id for license_id in OSI_APPROVED_LICENSES}
+
 LICENSE_FILE_PATTERN = re.compile(
     r'^(licen[sc]e|copying)([-_.].*)?$', re.IGNORECASE)
 
@@ -95,6 +138,31 @@ def is_osi_approved(license_expr: str) -> Optional[bool]:
     if all(i in OSI_APPROVED_LICENSES for i in ids):
         return True
     return None
+
+
+def _normalize_license_name(name: str) -> str:
+    name = name.lower().replace('licence', 'license')
+    name = re.sub(r'\b(the|license|version)\b', ' ', name)
+    name = re.sub(r'[\s,_-]+', '', name)
+    # 'v2' or 'v2.0' is the same as '2' or '2.0'
+    return re.sub(r'v(?=\d)', '', name)
+
+
+def suggest_spdx_ids(license_expr: str) -> Tuple[str, ...]:
+    """
+    Suggest SPDX identifiers for a license which isn't spelled as one.
+
+    :param license_expr: The contents of a package manifest license tag.
+    :returns: The identifiers the license likely means, or an empty tuple
+      if it is already an approved identifier or isn't recognized.
+    """
+    license_expr = license_expr.strip()
+    if is_osi_approved(license_expr):
+        return ()
+    exact = _SPDX_BY_LOWER.get(license_expr.lower())
+    if exact:
+        return (exact,)
+    return _LICENSE_ALIASES.get(_normalize_license_name(license_expr), ())
 
 
 def _find_license_files(directory: Path) -> Tuple[str, ...]:

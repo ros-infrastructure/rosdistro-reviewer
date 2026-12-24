@@ -15,6 +15,7 @@ from typing import Optional
 from rosdistro_reviewer.source_scan import is_osi_approved
 from rosdistro_reviewer.source_scan import PackageInfo
 from rosdistro_reviewer.source_scan import SourceScan
+from rosdistro_reviewer.source_scan import suggest_spdx_ids
 
 
 def _box(checked: bool) -> str:
@@ -34,6 +35,12 @@ def _file_link(url: str, commit: Optional[str], path: str) -> str:
 
 def _license_link(license_id: str) -> str:
     if not is_osi_approved(license_id) or ' ' in license_id:
+        suggestions = suggest_spdx_ids(license_id)
+        if suggestions:
+            spelled = ' or '.join(f'`{s}`' for s in suggestions)
+            return (
+                f'{license_id}: not an SPDX identifier, '
+                f'use {spelled} instead')
         return f'{license_id}: not recognized, please verify'
     slug = re.sub(r'-(only|or-later)$', '', license_id)
     slug = slug.lower().replace('.', '-')

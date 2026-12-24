@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from git import Repo
+import pytest
 from rosdistro_reviewer.element_analyzer.rosdistro import _check_new_packages
 from rosdistro_reviewer.new_package import render_checklist
 from rosdistro_reviewer.review import Recommendation
@@ -69,7 +70,9 @@ def test_render_problems(tmp_path):
 
     assert '- [ ] At least one of the following' in result
     assert '- [ ] License is [OSI-approved]' in result
-    assert '  - BSD: not recognized, please verify' in result
+    assert (
+        '  - BSD: not an SPDX identifier, use `BSD-2-Clause` or '
+        '`BSD-3-Clause` instead') in result
     assert '- [ ] Each package meets' in result
 
 
@@ -110,3 +113,23 @@ def test_analyze_new_repository():
     # The checklist is included exactly as rendered
     assert summary.endswith(render_checklist(URL, None))
     assert render_checklist(URL, None) in review.to_text(width=40)
+
+
+@pytest.mark.parametrize('license_name,suggestion', [
+    ('Apache License 2.0', 'use `Apache-2.0` instead'),
+    ('Apache License, Version 2.0', 'use `Apache-2.0` instead'),
+    ('apache-2.0', 'use `Apache-2.0` instead'),
+    ('GPLv3', 'use `GPL-3.0-only` or `GPL-3.0-or-later` instead'),
+    ('Some Custom License', None),
+])
+def test_render_spdx_suggestion(tmp_path, license_name, suggestion):
+    _write_package(tmp_path, 'foo', license_name)
+
+    result = render_checklist(URL, scan_source(tmp_path, 'abc'))
+
+    if suggestion:
+        assert (
+            f'  - {license_name}: not an SPDX identifier, {suggestion}'
+        ) in result
+    else:
+        assert f'  - {license_name}: not recognized, please verify' in result
