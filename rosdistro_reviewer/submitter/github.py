@@ -4,6 +4,7 @@
 import json
 import logging
 import os
+import re
 from typing import Any
 from typing import Dict
 
@@ -48,6 +49,20 @@ Having your package included in a ROS Distro is a badge of quality, and we recom
 # Need Help?
 
 Please post your questions to [Robotics Stack Exchange](https://docs.ros.org/) or refer to the `Infrastructure General` channel on our [Zulip server](https://openrobotics.zulipchat.com/)."""  # noqa: E501
+
+
+def _annotation_body(annotation: Annotation) -> str:
+    if annotation.suggestion is None:
+        return annotation.message
+    suggestion = annotation.suggestion
+    if suggestion and not suggestion.endswith('\n'):
+        suggestion += '\n'
+    # Use a fence longer than any fence in the suggested text
+    fence = '`' * max(
+        [3] + [len(m) + 1 for m in re.findall('`{3,}', suggestion)])
+    return (
+        f'{annotation.message}\n\n'
+        f'{fence}suggestion\n{suggestion}{fence}')
 
 
 class GitHubSubmitter(ReviewSubmitterExtensionPoint):
@@ -98,16 +113,17 @@ class GitHubSubmitter(ReviewSubmitterExtensionPoint):
         def _annotation_to_comment(
             annotation: Annotation,
         ) -> ReviewComment:
+            body = _annotation_body(annotation)
             if annotation.lines.stop == annotation.lines.start + 1:
                 return ReviewComment(
                     path=annotation.file,
-                    body=annotation.message,
+                    body=body,
                     line=annotation.lines.start,
                     side='RIGHT')
             else:
                 return ReviewComment(
                     path=annotation.file,
-                    body=annotation.message,
+                    body=body,
                     line=annotation.lines.stop - 1,
                     side='RIGHT',
                     start_line=annotation.lines.start,

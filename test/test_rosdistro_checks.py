@@ -12,6 +12,8 @@ from unittest.mock import patch
 from git import Repo
 import pytest
 import responses
+from rosdistro_reviewer.element_analyzer.rosdistro import \
+    _check_distribution_header
 from rosdistro_reviewer.element_analyzer.rosdistro import RosdistroAnalyzer
 from rosdistro_reviewer.git_lines import get_added_lines
 from rosdistro_reviewer.review import Recommendation
@@ -754,8 +756,57 @@ def test_distribution_header_modified(empty_repo, with_release_change):
         'headers' in c.rationale for c in criteria)
     assert any(
         Path(a.file) == Path('humble/distribution.yaml') and
-        a.lines == range(2, 3)
+        a.lines == range(2, 3) and
+        a.suggestion ==
+        '# see REP 143: https://reps.openrobotics.org/rep-0143/\n'
         for a in annotations)
+
+
+def _header_annotations_between(repo, old_header, new_header):
+    repo_dir = Path(repo.working_tree_dir)
+    file_path, index_path = _write_with_header(repo_dir, old_header, '1.0.0-1')
+    repo.index.add([str(file_path), str(index_path)])
+    repo.index.commit('Add distribution')
+
+    _write_with_header(repo_dir, new_header, '1.0.1-1')
+    repo.index.add([str(file_path)])
+    repo.index.commit('Release foo')
+
+    criteria, annotations = RosdistroAnalyzer().analyze(
+        repo_dir, target_ref='HEAD~1', head_ref='HEAD')
+    assert any(
+        Recommendation.DISAPPROVE == c.recommendation and
+        'headers' in c.rationale for c in criteria)
+    return [
+        (a.lines, a.suggestion) for a in annotations
+        if a.suggestion is not None]
+
+
+@pytest.mark.usefixtures('mock_github_event')
+def test_distribution_header_line_removed(empty_repo):
+    assert _header_annotations_between(
+        empty_repo,
+        '%YAML 1.1\n# ROS distribution file\n---\n',
+        '%YAML 1.1\n---\n',
+    ) == [(range(1, 2), '%YAML 1.1\n# ROS distribution file\n')]
+
+
+@pytest.mark.usefixtures('mock_github_event')
+def test_distribution_header_first_line_removed(empty_repo):
+    assert _header_annotations_between(
+        empty_repo,
+        '%YAML 1.1\n# ROS distribution file\n---\n',
+        '# ROS distribution file\n---\n',
+    ) == [(range(1, 2), '%YAML 1.1\n# ROS distribution file\n')]
+
+
+@pytest.mark.usefixtures('mock_github_event')
+def test_distribution_header_line_added(empty_repo):
+    assert _header_annotations_between(
+        empty_repo,
+        '%YAML 1.1\n---\n',
+        '%YAML 1.1\n# extra\n# lines\n---\n',
+    ) == [(range(2, 4), '')]
 
 
 @pytest.mark.usefixtures('mock_github_event')
@@ -773,3 +824,52 @@ def test_distribution_header_unmodified(empty_repo):
     criteria, _ = extension.analyze(repo_dir)
     assert criteria
     assert not any('headers' in c.rationale for c in criteria)
+
+
+@pytest.mark.parametrize('committed', (True, False))
+@pytest.mark.parametrize('scenario', (
+    'added', 'crlf', 'removed', 'no_repositories', 'unchanged'))
+def test_distribution_header_skipped(empty_repo, committed, scenario):
+    repo_dir = Path(empty_repo.working_tree_dir)
+    dist_file = Path('humble') / 'distribution.yaml'
+    file_path = repo_dir / dist_file
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # The repository needs a commit to compare against
+    (repo_dir / 'README').write_text('rosdistro\n')
+    empty_repo.index.add([str(repo_dir / 'README')])
+    if scenario != 'added':
+        file_path.write_text(
+            '%YAML 1.1\n---\n' +
+            ('' if scenario == 'no_repositories' else 'repositories: {}\n'))
+        empty_repo.index.add([str(file_path)])
+    empty_repo.index.commit('Base')
+
+    if scenario == 'removed':
+        file_path.unlink()
+        if committed:
+            empty_repo.index.remove([str(file_path)])
+    elif scenario == 'added':
+        file_path.write_text('# new\n---\nrepositories: {}\n')
+        if committed:
+            empty_repo.index.add([str(file_path)])
+    elif scenario == 'crlf':
+        # Same header with Windows line endings
+        file_path.write_bytes(b'%YAML 1.1\r\n---\r\nrepositories: {}\r\n')
+        if committed:
+            empty_repo.index.add([str(file_path)])
+    elif scenario == 'no_repositories':
+        file_path.write_text('%YAML 1.1\n# changed\n---\n')
+        if committed:
+            empty_repo.index.add([str(file_path)])
+    if committed and scenario != 'unchanged':
+        empty_repo.index.commit('Head')
+
+    criteria = []
+    annotations = []
+    _check_distribution_header(
+        criteria, annotations, repo_dir, [str(dist_file)],
+        'HEAD~1' if committed and scenario != 'unchanged' else None,
+        'HEAD' if committed else None)
+    assert not criteria
+    assert not annotations
